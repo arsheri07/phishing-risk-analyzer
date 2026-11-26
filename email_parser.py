@@ -28,6 +28,30 @@ class ParsedEmail:
     body_text: str
     body_html: str
     all_headers: dict
+    # [{"filename": ..., "content_type": ...}] - names only, never contents
+    attachments: list = field(default_factory=list)
+
+
+def _get_attachments(msg: Message) -> list:
+    """Name and declared type of every attached file.
+
+    Only metadata: the analyzer never opens, decodes, or stores the file
+    itself. A name like 'invoice.pdf.exe' is enough to be dangerous, and
+    reading untrusted file contents would make this tool an attack surface.
+    """
+    found = []
+    for part in msg.walk():
+        if part.is_multipart():
+            continue
+        filename = part.get_filename()
+        disposition = str(part.get("Content-Disposition", "")).lower()
+        if not filename and "attachment" not in disposition:
+            continue
+        found.append({
+            "filename": str(filename or "(unnamed)"),
+            "content_type": part.get_content_type(),
+        })
+    return found
 
 
 def _get_body(msg: Message) -> tuple[str, str]:
@@ -60,8 +84,8 @@ def _get_body(msg: Message) -> tuple[str, str]:
         for part in msg.walk():
             content_type = part.get_content_type()
             disposition = str(part.get("Content-Disposition", ""))
-            if "attachment" in disposition:
-                continue  # skip attachments for now, not analyzing files
+            if "attachment" in disposition or part.get_filename():
+                continue  # attachments are listed by _get_attachments, not read as body
 
             if part.is_multipart():
                 continue
@@ -127,6 +151,7 @@ def parse_email(raw_source: str) -> ParsedEmail:
         body_text=text_body,
         body_html=html_body,
         all_headers=all_headers,
+        attachments=_get_attachments(msg) if msg.is_multipart() else [],
     )
 
 

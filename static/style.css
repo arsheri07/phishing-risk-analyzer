@@ -520,3 +520,7 @@ h1 {
   .topbar { gap: 14px; }
   .topbar-actions { gap: 10px; }
 }
+
+/* attachment names in the Sender card */
+.attach{font-family:var(--mono, ui-monospace, Menlo, monospace);font-size:.92em;word-break:break-all}
+.text-btn + .text-btn{margin-left:14px}

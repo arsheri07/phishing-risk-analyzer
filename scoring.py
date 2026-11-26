@@ -13,6 +13,8 @@ person using it should be able to see exactly why.
 import re
 from dataclasses import dataclass, field
 
+from link_analysis import KNOWN_BRAND_DOMAINS, skeleton
+
 
 @dataclass
 class ScoreReason:
@@ -176,6 +178,137 @@ def score_sender_mismatch(parsed_email) -> list:
     return reasons
 
 
+# ---------------------------------------------------------------------------
+# Display-name impersonation
+#
+# Most mail apps show the display name and hide the address. So
+# "PayPal Security <alerts@totally-random.biz>" reads as "PayPal Security".
+# SPF/DKIM/DMARC can all pass here: they vouch for totally-random.biz, which
+# the attacker really owns. The display name is never authenticated at all.
+# ---------------------------------------------------------------------------
+
+# Domains a brand legitimately sends from besides its main one.
+BRAND_SENDING_DOMAINS = {
+    "facebook.com": ["facebookmail.com"],
+    "americanexpress.com": ["aexp.com"],
+    "apple.com": ["icloud.com"],
+}
+
+
+def _brand_label(domain: str) -> str:
+    return domain.rsplit(".", 1)[0]          # "bankofamerica.com" -> "bankofamerica"
+
+
+def _name_candidates(display_name: str) -> set:
+    """Words in the display name, plus runs of 2-3 words glued together so
+    'Bank of America' and 'Wells Fargo' match 'bankofamerica'/'wellsfargo'.
+    Whole words only: 'ups' must not fire on 'Groups', or 'chase' on 'Purchase'."""
+    # skeleton() maps lookalike letters first, so Cyrillic 'РауРаl' reads 'paypal'
+    words = re.findall(r"[a-z0-9]+", skeleton(display_name.lower()))
+    out = set(words)
+    for n in (2, 3):
+        for i in range(len(words) - n + 1):
+            out.add("".join(words[i:i + n]))
+    return out
+
+
+def _sent_by(domain: str, brand: str) -> bool:
+    allowed = [brand] + BRAND_SENDING_DOMAINS.get(brand, [])
+    return any(domain == d or domain.endswith("." + d) for d in allowed)
+
+
+def score_display_name(parsed_email) -> list:
+    name = (parsed_email.from_display_name or "").strip()
+    address = (parsed_email.from_address or "").lower()
+    domain = address.split("@")[-1] if "@" in address else ""
+    if not name or not domain:
+        return []
+
+    # Strongest form: the display name IS an email address, and not this one.
+    shown = re.search(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)", name)
+    if shown and shown.group(0).lower() != address:
+        return [ScoreReason(
+            30,
+            f"Display name shows the address '{shown.group(0)}' but the message really comes "
+            f"from '{address}' - most mail apps only show the display name"
+        )]
+
+    words = _name_candidates(name)
+    for brand in KNOWN_BRAND_DOMAINS:
+        if _brand_label(brand) in words and not _sent_by(domain, brand):
+            return [ScoreReason(
+                25,
+                f"Display name '{name}' claims to be {brand}, but the address is on "
+                f"'{domain}' - the display name is never verified by SPF/DKIM/DMARC"
+            )]
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Attachments
+#
+# Judged by name and declared type only. The file is never opened.
+# ---------------------------------------------------------------------------
+EXECUTABLE_EXTS = {".exe", ".scr", ".com", ".pif", ".bat", ".cmd", ".js", ".jse",
+                   ".vbs", ".vbe", ".wsf", ".ps1", ".msi", ".jar", ".lnk", ".hta",
+                   ".cpl", ".reg"}
+DISK_IMAGE_EXTS = {".iso", ".img", ".vhd", ".vhdx"}
+HTML_EXTS = {".html", ".htm", ".shtml", ".svg"}
+MACRO_EXTS = {".docm", ".xlsm", ".pptm", ".dotm", ".xlam"}
+DOCUMENT_EXTS = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt",
+                 ".jpg", ".jpeg", ".png", ".csv", ".rtf"}
+
+ATTACHMENT_CAP = 50
+RTLO = "\u202e"   # RIGHT-TO-LEFT OVERRIDE: 'invoice\u202efdp.exe' displays as 'invoiceexe.pdf'
+
+
+def _ext(name: str) -> str:
+    dot = name.rfind(".")
+    return name[dot:].lower().strip() if dot > 0 else ""
+
+
+def attachment_risk(filename: str):
+    """One ScoreReason for the worst thing about this file name, or None."""
+    name = filename.strip()
+    ext = _ext(name)
+    stem = name[: name.rfind(".")] if ext else name
+
+    if RTLO in name:
+        return ScoreReason(40, f"Attachment '{name.replace(RTLO, '')}' hides its real extension "
+                               f"with a right-to-left override character - it displays as a "
+                               f"different file type than it is")
+    if ext in EXECUTABLE_EXTS and _ext(stem.rstrip()) in DOCUMENT_EXTS:
+        return ScoreReason(40, f"Attachment '{name}' has a double extension: it looks like a "
+                               f"{_ext(stem.rstrip())} but is a {ext} program")
+    if ext in EXECUTABLE_EXTS:
+        return ScoreReason(35, f"Attachment '{name}' is a program or script ({ext}) - "
+                               f"legitimate senders almost never email these")
+    if ext in DISK_IMAGE_EXTS:
+        return ScoreReason(25, f"Attachment '{name}' is a disk image ({ext}), a common way to "
+                               f"slip malware past the 'downloaded from the internet' warning")
+    if ext in MACRO_EXTS:
+        return ScoreReason(25, f"Attachment '{name}' is a macro-enabled Office file ({ext}); "
+                               f"enabling its content can run code")
+    if ext in HTML_EXTS:
+        return ScoreReason(20, f"Attachment '{name}' is a web page ({ext}) - opening it can show "
+                               f"a fake sign-in form that works offline, out of reach of link checks")
+    return None
+
+
+def score_attachments(attachments: list) -> list:
+    reasons = [r for r in (attachment_risk(a["filename"]) for a in attachments or []) if r]
+    # Five bad attachments are not five times as bad as one; cap the total.
+    total = 0
+    capped = []
+    for r in sorted(reasons, key=lambda r: -r.points):
+        pts = min(r.points, ATTACHMENT_CAP - total)
+        if pts <= 0:
+            break
+        capped.append(ScoreReason(pts, r.reason))
+        total += pts
+    return capped
+
+
 def compute_verdict(score: int) -> str:
     """Maps a numeric score to a human verdict. Thresholds are
     intentionally conservative on the SAFE side - a false 'SAFE' on an
@@ -197,6 +330,8 @@ def analyze_email(parsed_email, auth_result, link_findings) -> AnalysisResult:
     reasons.extend(score_auth_results(auth_result))
     reasons.extend(score_links(link_findings))
     reasons.extend(score_sender_mismatch(parsed_email))
+    reasons.extend(score_display_name(parsed_email))
+    reasons.extend(score_attachments(getattr(parsed_email, "attachments", [])))
 
     urgency_points, urgency_matches = score_urgency_language(
         parsed_email.body_text + " " + parsed_email.body_html

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-26
+
+### Added
+- **Display-name impersonation** (`scoring.score_display_name`). A From display name that names a brand from the impersonation list while the address is on another domain scores 25; a display name that is itself a different email address scores 30. Whole-word matching (no "UPS" in "Groups"), run on the confusable skeleton so Cyrillic lookalikes still match. Known alternate sending domains (`facebookmail.com`, `aexp.com`, `icloud.com`) are allowed.
+- **Risky attachments** (`scoring.attachment_risk`). File names only, never contents: right-to-left override (40), double extension such as `.pdf.exe` (40), programs and scripts (35), disk images (25), macro-enabled Office files (25), HTML/SVG pages (20). Capped at 50 per message.
+- `email_parser` lists attachments (`ParsedEmail.attachments`: file name and content type) instead of skipping them silently.
+- API: email results include `attachments` with a per-file `risk` explanation. The Sender card lists them.
+- "attachment lure" sample: passes SPF/DKIM/DMARC and still scores DANGEROUS.
+- 17 tests (118 total) in `test_sender_and_attachments.py`.
+
 ## 2026-11-20
 
 ### Added

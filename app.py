@@ -20,7 +20,7 @@ from dataclasses import asdict
 from email_parser import parse_email, get_sender_domain
 from auth_checks import run_full_auth_check
 from link_analysis import analyze_links
-from scoring import analyze_email
+from scoring import analyze_email, attachment_risk
 from website_analysis import analyze_website
 from sms_analysis import analyze_sms
 from phone_analysis import analyze_phone_call
@@ -74,6 +74,11 @@ def api_analyze_email():
             "subject": parsed.subject,
             "sender_domain": domain,
         },
+        "attachments": [
+            {"filename": a["filename"], "content_type": a["content_type"],
+             "risk": (lambda r: r.reason if r else None)(attachment_risk(a["filename"]))}
+            for a in parsed.attachments
+        ],
         "auth": {
             "spf": auth_result.spf, "dkim": auth_result.dkim, "dmarc": auth_result.dmarc,
             "source": auth_result.source, "details": auth_result.details,

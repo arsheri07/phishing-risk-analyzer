@@ -35,8 +35,34 @@ Failure to respond will result in permanent account closure.
 
 PayPal Security Team`;
 
+// Passes SPF, DKIM and DMARC: the attacker owns m365-helpdesk.example. The
+// display name and the attachment are what give it away.
+const SAMPLE_ATTACHMENT_EMAIL = `From: Microsoft 365 <it-desk@m365-helpdesk.example>
+Subject: Mailbox storage full - action needed
+Date: Tue, 24 Nov 2026 09:41:00 +0000
+Authentication-Results: mx.example.net; spf=pass smtp.mailfrom=m365-helpdesk.example; dkim=pass header.d=m365-helpdesk.example; dmarc=pass
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/plain
+
+Your mailbox is 99% full and new messages are being held.
+Open the attached restore file to release them.
+
+--b1
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="Mailbox_Restore.pdf.exe"
+Content-Transfer-Encoding: base64
+
+AAAA
+--b1--`;
+
 document.getElementById('load-sample-email').addEventListener('click', () => {
   document.getElementById('email-input').value = SAMPLE_PHISHING_EMAIL;
+});
+document.getElementById('load-sample-attachment').addEventListener('click', () => {
+  document.getElementById('email-input').value = SAMPLE_ATTACHMENT_EMAIL;
 });
 
 document.getElementById('load-sample-website').addEventListener('click', () => {
@@ -171,6 +197,10 @@ function renderEmailResults(data) {
     <div><dt>Domain</dt><dd>${escapeHtml(data.email_summary.sender_domain)}</dd></div>
     <div><dt>Reply-To</dt><dd>${escapeHtml(data.email_summary.reply_to || '(same as From)')}</dd></div>
     <div><dt>Subject</dt><dd>${escapeHtml(data.email_summary.subject)}</dd></div>
+    ${(data.attachments || []).length ? `<div><dt>Attachments</dt><dd>${data.attachments.map(a =>
+      `<span class="attach">${escapeHtml(a.filename)}</span> ${a.risk
+        ? '<span class="pill fail">risky</span>'
+        : '<span class="pill pass">ok</span>'}`).join('<br>')}</dd></div>` : ''}
   `;
 
   setResultCards({ auth: true, links: true });

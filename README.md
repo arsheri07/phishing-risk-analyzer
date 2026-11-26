@@ -9,7 +9,9 @@ assessment. Five analysis modules share one scoring engine:
 - **Email** — SPF/DKIM/DMARC signals from mail-provider headers, with
   optional DNS and cryptographic DKIM deep checks; lookalike-domain and
   IDN homograph detection on every link; links whose visible text lies
-  about where they go; urgency-language scoring
+  about where they go; brand names faked in the sender's display name;
+  dangerous attachments (`invoice.pdf.exe`, hidden extensions, disk
+  images, macro documents); urgency-language scoring
 - **Website** — domain age, SSL certificate validity, redirect chain
   length, scam-payment-language, optional Google Safe Browsing lookup,
   plus the same lookalike-domain detection reused from email
@@ -50,7 +52,41 @@ adding four more modules take a fraction of the time the first one did.
 `Authentication-Results` header; optional deep checking of DNS records and
 the DKIM cryptographic signature; typosquatting/combosquatting on every link; IDN homograph links;
 deceptive link text (the anchor says `paypal.com`, the href goes elsewhere);
-Reply-To/From mismatch; urgency/pressure language.
+Reply-To/From mismatch; display-name impersonation; risky attachments;
+urgency/pressure language.
+
+## What authentication can't see
+
+SPF, DKIM and DMARC answer one question: did this message really come from
+the domain in the address? An attacker who registers `m365-helpdesk.example`
+passes all three. Two things they don't cover are where most of these lures
+live:
+
+**The display name.** Most mail apps show `Microsoft 365` and hide
+`<it-desk@m365-helpdesk.example>`. The display name is free text that nothing
+verifies. If it names a brand from the impersonation list and the address
+isn't on that brand's domain (or a known sending domain like
+`facebookmail.com`), that's 25 points. A display name that is itself a
+*different* email address (`"service@paypal.com" <x@evil.example>`) is 30.
+Brand matching is whole-word, so "Study Groups" doesn't trip UPS and
+"Purchase Receipts" doesn't trip Chase, and it runs on the confusable
+skeleton, so a display name spelled with Cyrillic letters still matches.
+
+**The attachment.** Judged by file name and declared type only; the file
+is never opened, decoded, or stored.
+
+| Attachment | Points | Why |
+|---|---|---|
+| Right-to-left override in the name (`invoice[U+202E]fdp.exe` shows as `invoiceexe.pdf`) | 40 | The visible extension is fake |
+| Double extension (`Mailbox_Restore.pdf.exe`, also with padding spaces) | 40 | Looks like a document, is a program |
+| Program or script (`.exe`, `.js`, `.vbs`, `.ps1`, `.lnk`, `.hta`, ...) | 35 | Legitimate senders almost never email these |
+| Disk image (`.iso`, `.img`, `.vhd`) | 25 | Common way past the "downloaded from the internet" warning |
+| Macro-enabled Office file (`.docm`, `.xlsm`, ...) | 25 | Enabling content runs code |
+| Web page (`.html`, `.htm`, `.svg`) | 20 | A fake sign-in form that works offline, where link checks can't reach |
+
+Attachments together are capped at 50: five bad files aren't five times as
+bad as one. The "attachment lure" sample in the app shows the case this was
+built for: SPF, DKIM and DMARC all pass, and it still scores DANGEROUS (65).
 
 **Website:** domain age via WHOIS, SSL certificate presence, redirect
 chain length, scam-payment language, optional Google Safe Browsing
@@ -120,8 +156,9 @@ Open `http://localhost:5000`. Every tab has a "load a sample" button.
 ```bash
 python3 -m pytest -v
 ```
-101 tests total, covering all five modules, homograph and deceptive-link
-detection, plus the Safe Browsing integration. Network-dependent logic (DNS, DKIM, WHOIS, Safe Browsing)
+118 tests total, covering all five modules, homograph and deceptive-link
+detection, display-name impersonation (including the words that must
+*not* match), attachment names, plus the Safe Browsing integration. Network-dependent logic (DNS, DKIM, WHOIS, Safe Browsing)
 is tested against mocked responses rather than live calls - this keeps
 the suite fast, reliable, and independent of network conditions,
 while still proving the actual scoring logic is correct.
