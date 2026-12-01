@@ -259,11 +259,59 @@ def _domain_tokens(domain: str) -> list:
     return [t for t in re.split(r"[-_.]", sld) if t]
 
 
+# Edit distance alone is too loose for short brand names: "irs" is two edits
+# from "acs", "ads" and "1rx", and "ups" from "aps" and "ap". Benchmarking
+# against the Tranco top 10,000 sites showed short brands caused most false
+# positives. So the allowed distance scales with the brand's length, and
+# 3-4 letter brands only match visual swaps ("1rs", "up5", "u5ps").
+VISUAL_SWAPS = {"0": "o", "3": "e", "4": "a", "5": "s", "8": "b", "rn": "m", "vv": "w"}
+
+
+def _max_edits(brand_name: str) -> int:
+    n = len(brand_name)
+    if n <= 4:
+        return 0          # visual swaps only
+    if n <= 6:
+        return 1
+    return 2
+
+
+def _visual_forms(token: str) -> set:
+    """Token with lookalike digits/letter pairs mapped back ('1' can be l or i)."""
+    base = token
+    for fake, real in VISUAL_SWAPS.items():
+        base = base.replace(fake, real)
+    forms = {base}
+    if "1" in base:
+        forms = {base.replace("1", "l"), base.replace("1", "i")}
+    return forms
+
+
+def _osa(a: str, b: str) -> int:
+    """Damerau-Levenshtein (optimal string alignment): a swap of two
+    neighboring letters ('paypla') counts as one edit, not two."""
+    d = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    for i in range(len(a) + 1):
+        d[i][0] = i
+    for j in range(len(b) + 1):
+        d[0][j] = j
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[len(a)][len(b)]
+
+
 def check_typosquat(domain: str, threshold: int = 2) -> tuple:
     """Checks each token of a domain against known brand names using
     edit distance. Catches both 'paypa1.com' (whole SLD is off by one)
     and 'paypa1-security.com' (one token is off by one, plus extra
-    words) - character-substitution lookalikes in either form."""
+    words) - character-substitution lookalikes in either form.
+
+    The allowed distance depends on the brand's length (see _max_edits);
+    `threshold` caps it."""
     domain = domain.lower().strip()
 
     if _is_legitimate_subdomain(domain):
@@ -275,27 +323,44 @@ def check_typosquat(domain: str, threshold: int = 2) -> tuple:
 
     for brand in KNOWN_BRAND_DOMAINS:
         brand_name = brand.split(".")[0]
+        allowed = min(threshold, _max_edits(brand_name))
         for token in tokens:
-            if abs(len(token) - len(brand_name)) > threshold:
+            if token == brand_name:
+                continue  # same name on another TLD is not a typo
+            if abs(len(token) - len(brand_name)) > max(allowed, 1):
                 continue
-            distance = _levenshtein(token, brand_name)
-            if distance < best_distance:
+            distance = _osa(token, brand_name)
+            if allowed == 0:
+                hit = brand_name in _visual_forms(token)
+            else:
+                hit = distance <= allowed or brand_name in _visual_forms(token)
+            if hit and distance < best_distance:
                 best_distance = distance
                 best_match = brand
 
-    is_typosquat = 0 < best_distance <= threshold
-    return is_typosquat, (best_match if is_typosquat else ""), best_distance
+    is_typosquat = bool(best_match)
+    return is_typosquat, best_match, (best_distance if is_typosquat else 0)
+
+
+# Words phishing domains pair with a brand name. A brand name next to a
+# neutral word is usually the brand's own infrastructure
+# (google-analytics.com, amazon-adsystem.com, dropboxusercontent.com);
+# next to one of these it is usually bait (paypal-secure-login.com).
+LURE_WORDS = ("login", "logon", "signin", "sign-in", "secure", "security", "verify",
+              "verification", "account", "update", "support", "billing", "alert",
+              "help", "service", "wallet", "confirm", "recover", "unlock", "auth",
+              "password", "payment", "refund", "invoice", "prize", "reward", "gift",
+              "bonus", "claim", "suspend", "locked", "limited", "notice", "customer",
+              "online", "portal", "official", "member", "access", "validate", "case")
 
 
 def check_combosquat(domain: str) -> tuple:
     """Catches a different, arguably more common pattern than
-    character-substitution typosquats: a brand name embedded as a
-    substring inside a longer domain that isn't actually owned by that
-    brand - e.g. 'paypal-security-verify.com' or
-    'amazon-account-update.net'. Edit distance alone misses these
-    because the domains are a very different LENGTH from the real
-    brand domain, even though they're clearly designed to look
-    trustworthy at a glance."""
+    character-substitution typosquats: a brand name embedded inside a
+    longer domain together with a lure word, e.g.
+    'paypal-security-verify.com' or 'amazon-account-update.net'. Edit
+    distance alone misses these because the domains are a very different
+    LENGTH from the real brand domain."""
     domain = domain.lower().strip()
 
     if _is_legitimate_subdomain(domain):
@@ -307,8 +372,10 @@ def check_combosquat(domain: str) -> tuple:
         brand_name = brand.split(".")[0]  # "paypal" from "paypal.com"
         if len(brand_name) < 4:
             continue  # skip very short brand names, too many false positives
-        if brand_name in sld:
-            return True, brand
+        if brand_name in sld and sld != brand_name:
+            rest = sld.replace(brand_name, " ")
+            if any(word in rest for word in LURE_WORDS):
+                return True, brand
 
     return False, ""
 

@@ -79,3 +79,23 @@ def test_url_shortener_flagged():
 def test_no_links_returns_empty_list():
     findings = analyze_links("This email has no links at all.")
     assert findings == []
+
+
+def test_short_brands_only_match_visual_swaps():
+    # 'irs' and 'ups' are two edits from countless real domains
+    for legit in ("acs.org", "ads-twitter.com", "aps.com", "asp.net"):
+        assert check_typosquat(legit)[0] is False, legit
+    assert check_typosquat("1rs.gov")[0] is True
+    assert check_typosquat("up5.com")[0] is True
+
+
+def test_neighbor_swap_counts_as_one_edit():
+    is_typo, target, dist = check_typosquat("paypla.com")
+    assert is_typo and target == "paypal.com" and dist == 1
+
+
+def test_brand_infrastructure_is_not_a_combosquat():
+    for legit in ("google-analytics.com", "amazon-adsystem.com", "dropboxusercontent.com", "amazon.ca"):
+        assert check_combosquat(legit)[0] is False, legit
+        assert check_typosquat(legit)[0] is False, legit
+    assert check_combosquat("paypal-secure-login.com")[0] is True

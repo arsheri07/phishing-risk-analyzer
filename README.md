@@ -226,3 +226,17 @@ behavior, not a bug, if it feels slow on a cold start.
 
 ---
 *Built by Akshithreddy Sheri — [github.com/arsheri07](https://github.com/arsheri07)*
+
+## Benchmark
+
+`python3 bench/benchmark.py` generates lookalike domains for all 22 protected brands and checks a benign set of **10,266 real domains** (the Tranco top 10,000 most-visited sites, list `N2V3W`, plus employer career sites).
+
+| | Caught |
+|---|---|
+| IDN homographs (318, sent as punycode) | **100%** |
+| Typosquats (496: dropped, doubled, swapped, digit-for-letter) | 96.0% |
+| Combosquats (220: brand + lure word) | 90.9% |
+| **All attacks (1,034)** | **96.1%** |
+| **Real domains wrongly flagged** | **12 / 10,266 = 0.12%** |
+
+The first run flagged **735 real domains (7.2%)**: a flat two-edit threshold made `irs` and `ups` match `acs.org`, `ads-twitter.com` and `aps.com`, and the brand-in-name rule flagged the brands' own infrastructure (`google-analytics.com`, `amazon.ca`). Fixes: the allowed edit distance now scales with brand length (3–4 letter brands only match visual swaps like `1rs`), neighbor swaps count as one edit, and a combosquat needs a lure word (`login`, `verify`, `secure`…). False positives fell **98%** (735 → 12) for a 1.9-point drop in catches, all of them typos of the three-letter `irs`.

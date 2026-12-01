@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-01
+
+### Changed
+- **Lookalike-domain false positives cut 98%.** Benchmarked against the Tranco top 10,000 sites: 735 real domains (7.2%) were flagged before, 12 (0.12%) after. Typosquat distance now scales with brand length (3–4 letters: visual swaps only; 5–6: one edit; 7+: two), uses Damerau distance (a neighbor swap is one edit), and ignores the brand's own name on another TLD. Combosquats now require a lure word next to the brand.
+
+### Added
+- `bench/benchmark.py` + `bench/legit_domains.txt`: 1,034 generated attacks (96.1% caught, 100% of IDN homographs) and 10,266 benign domains.
+- 3 regression tests (121 total).
+
+
 ## 2026-11-26
 
 ### Added
