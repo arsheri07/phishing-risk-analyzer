@@ -156,7 +156,7 @@ Open `http://localhost:5000`. Every tab has a "load a sample" button.
 ```bash
 python3 -m pytest -v
 ```
-118 tests total, covering all five modules, homograph and deceptive-link
+121 tests total, covering all five modules, homograph and deceptive-link
 detection, display-name impersonation (including the words that must
 *not* match), attachment names, plus the Safe Browsing integration. Network-dependent logic (DNS, DKIM, WHOIS, Safe Browsing)
 is tested against mocked responses rather than live calls - this keeps
