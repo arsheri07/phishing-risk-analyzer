@@ -13,4 +13,4 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Visit the live demo
-        run: curl -fsS -o /dev/null -m 120 --retry 2 https://phishing-risk-analyzer-suk0.onrender.com
+        run: curl -fsS -o /dev/null -m 120 --retry 2 --retry-delay 20 -A "Mozilla/5.0 (keepalive for arsheri07 demo)" https://phishing-risk-analyzer-suk0.onrender.com
