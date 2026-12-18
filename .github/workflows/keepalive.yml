@@ -1,0 +1,16 @@
+name: Keep demo awake
+
+# Render's free plan sleeps after ~15 idle minutes; a visit every 10 minutes
+# keeps the live demo from making the first visitor wait.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Visit the live demo
+        run: curl -fsS -o /dev/null -m 120 --retry 2 https://phishing-risk-analyzer-suk0.onrender.com
