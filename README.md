@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/arsheri07/phishing-risk-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/arsheri07/phishing-risk-analyzer/actions/workflows/ci.yml)
 
+![Result for a sample email: 65 out of 100, dangerous, with SPF, DKIM and DMARC all passing](docs/result.png)
+
+*Real output on a built-in sample. The email passes SPF, DKIM, and DMARC, but the disguised attachment and fake sender name still get it flagged.*
+
 A unified scam-detection platform. Paste an email, link, text message,
 call transcript, or app listing — get an instant, fully-explained risk
 assessment. Five analysis modules share one scoring engine:
