@@ -32,7 +32,7 @@ into a ticket to IT or send to whoever forwarded you the message.
 A companion browser extension lets you check the current tab's URL
 without leaving your browser.
 
-**Live demo:** [phishing-risk-analyzer-suk0.onrender.com](https://phishing-risk-analyzer-suk0.onrender.com) (free tier: the first visit after a quiet period can take ~50 seconds to wake up)
+**Try it:** the [interactive phishing score demo](https://arsheri.vercel.app/demos.html#phish) on my site runs in your browser. To use the full app, run it locally with the steps below.
 
 ## Why I built this
 
